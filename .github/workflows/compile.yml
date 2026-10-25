@@ -1,0 +1,34 @@
+name: Compile
+# Compiles both sketches with the library zips in libraries/.
+# It finds compile errors only. It does not test flight behavior.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - sketch: firmware/controller
+            fqbn: arduino:avr:uno
+          - sketch: firmware/receiver
+            fqbn: arduino:avr:mega
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install the AVR core and the libraries
+        env:
+          # Necessary for `lib install --zip-path`.
+          ARDUINO_LIBRARY_ENABLE_UNSAFE_INSTALL: "true"
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install Servo
+          for zip in Adafruit_Sensor Adafruit_10DOF Adafruit_BMP085_Unified \
+                     Adafruit_L3GD20_U Adafruit_LSM303DLHC RF24; do
+            arduino-cli lib install --zip-path "libraries/${zip}-master.zip"
+          done
+      - run: arduino-cli compile --fqbn ${{ matrix.fqbn }} ${{ matrix.sketch }}

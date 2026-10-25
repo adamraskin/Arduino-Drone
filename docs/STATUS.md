@@ -1,6 +1,6 @@
 # Project Status
 
-Last update: 2026-10-09
+Last update: 2026-10-17
 
 Read this file first when you start work again.
 
@@ -12,41 +12,30 @@ Read this file first when you start work again.
 | 2. Design flight control, failsafe, fast loop | Done. Approved in chat. |
 | 3. Restructure the repo | Done |
 | 4. Write the design spec | Done: [flight-control-design.md](flight-control-design.md) |
-| 5. User reviews the spec | **Next step** |
-| 6. Add a task list to the spec (no separate plan tool) | Not started |
-| 7. Write the code (controller and receiver) | Not started |
-| 8. Compile both sketches | Not started |
-| 9. Write `docs/wiring.md`, `docs/flying.md`, `docs/protocol.md`, full README | Not started |
-| 10. Bench checks (propellers removed) | Not started. User does this. |
-
-The files in `firmware/` are the OLD code. They were moved and renamed only. They do not have the new design yet.
-
-## How to start again
-
-1. Read the spec. Make a list of changes, if necessary.
-2. Answer the open items below (you can answer them later, but item 1 is necessary before first power-on).
-3. Tell Claude: "Read docs/STATUS.md and continue."
+| 5. User reviews the spec | Done (2026-10-17): "spec looks fine" |
+| 6. Add a task list to the spec | Done: spec section 15 |
+| 7. Write the code (controller and receiver) | Done (2026-10-17) |
+| 8. Compile both sketches | Done. No errors, no warnings in the sketch code. |
+| 9. Write `docs/wiring.md`, `docs/flying.md`, `docs/protocol.md`, full README | Done |
+| 10. Bench checks (propellers removed) | **Next step.** User does this: [flying.md](flying.md) part B. |
 
 ## Open items for the user
 
-| # | Item | Why | When |
-|---|---|---|---|
-| 1 | Exact IMU board model. You think it is an "11DOF" board. The code will use the Adafruit 10DOF until you confirm. | Sets the sensor driver | Before first power-on |
-| 2 | Motor spin directions, and which motor is on which pin | A wrong sign makes the drone flip | Bench check, propellers removed |
-| 3 | How the IMU board is installed (which direction it points) | Sets the axis mapping | Bench check |
-| 4 | Right stick wiring. The plan uses A2 (pitch) and A3 (roll). | Pins in `controller.ino` | When you wire it |
+| # | Item | State |
+|---|---|---|
+| 1 | IMU board model | Closed: Adafruit 10DOF. The old code never read the gyro, so bench check A6 must show that the gyro answers. |
+| 2 | Motor spin directions | Not in the old code. The default X layout is used. Bench check B5 confirms it. |
+| 3 | IMU orientation | The user thinks 90 degrees. The default maps use 90 degrees. Bench check B1 sets them. The user can paste the Serial Monitor output. |
+| 4 | Right stick wiring | Not wired. `RIGHT_STICK_WIRED` is 0 in `controller.ino`. The drone arms with the left stick only and holds level. |
 
-## Decisions made in chat
+## Decisions made while coding (2026-10-17)
 
-- Controls: two sticks, Mode 2. Left stick = throttle and yaw. Right stick = pitch and roll.
-- The throttle stick goes back to center. Center to top = throttle 0 to 1000.
-- Arming: DJI-style. Both sticks down and inward for 1 s, with the drone level. The same command disarms.
-- Drop arm: one button press moves it down. The next press moves it up.
-- Flight mode: self-level (angle) mode, one PID for each axis, maximum tilt 20 degrees.
-- ESC output: keep the `Servo` library (50 Hz). No rewiring. All motor writes go through one function.
-- Altitude: sensors are read only. Altitude hold is the next feature after this work.
-- Debug print and serial tuning: each has a compile-time switch, so you can remove them to make the loop faster.
-- Library zips: keep all 12, unchanged, in `libraries/`.
+These are in the spec. Read them before the bench checks.
+
+- The gyro and the accel use own I2C reads with a 3 ms timeout. The library gyro read tries again for ever when the bus fails. A sensor fault for 100 ms disarms the drone.
+- Radio: no auto-ack, payload size 10 bytes, `RF24_PA_MIN` as in the old code.
+- Without the right stick, bit 7 of `buttons` is set and the left stick alone arms.
+- At throttle 0 the motors idle with no PID.
 
 ## Work method
 

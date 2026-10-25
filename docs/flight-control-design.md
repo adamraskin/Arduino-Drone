@@ -1,7 +1,7 @@
 # Flight Control Design
 
 Date: 2026-10-09
-Status: Approved in chat. Spec waits for user review. No flight code is written yet.
+Status: Approved in chat (2026-10-09). Reviewed by the user (2026-10-17). The code is written and compiles (section 15). Bench checks are not done.
 
 ## 1. Goal
 
@@ -23,7 +23,7 @@ Altitude hold is not in this work. The altitude sensors are read only. Altitude 
 | Drone board | Arduino Mega 2560 |
 | Controller board | Arduino Uno-class board (pins 3-8, A0-A3) |
 | Radio | nRF24L01, both boards |
-| IMU | Adafruit 10DOF (LSM303 accel and mag, L3GD20 gyro, BMP180 baro). User must confirm the board. See section 12. |
+| IMU | Adafruit 10DOF (LSM303DLHC accel and mag, L3GD20 or L3GD20H gyro, BMP180 baro). Confirmed from the code and the library set (2026-10-17). Note: the old code did not read the gyro. The first bench check must show that the gyro answers. |
 | Height sensor | HC-SR04 ultrasonic. Used for height near the ground. |
 | Motor output | 4 ESCs, driven by the Arduino `Servo` library at 50 Hz |
 | Frame | Quad, X layout |
@@ -73,6 +73,7 @@ struct __attribute__((packed)) ControlPacket {
   int16_t pitch;     // -500 .. +500. Forward (up) = +.
   int16_t roll;      // -500 .. +500. Right = +.
   uint8_t buttons;   // Bit 0 = stick push, bit 1..3 = button 1..3. 1 = pressed.
+                     // Bit 7 = the controller has no right stick.
 };
 ```
 
@@ -80,12 +81,19 @@ Size is 10 bytes. The nRF24 limit is 32 bytes.
 
 Both sketches contain a copy of this struct. If you change the struct, change both copies. Then increase `PROTOCOL_VERSION` in both sketches.
 
+### 4.1a Radio settings
+
+- No auto-ack, on both boards. The newest packet is the only one that is used. Without acks, a write on the controller does not block for the retries.
+- Payload size = `sizeof(ControlPacket)`, on both boards.
+- Power level `RF24_PA_MIN` (as in the old code). If the range is too short, increase it on both boards. A higher level needs a good 3.3 V supply (a capacitor at the nRF24).
+
 ### 4.2 Controller
 
 1. At start, read each stick 32 times. Keep the mean as the center value.
 2. Scale each axis to -500 .. +500 around its center.
 3. Apply a deadband of 20 around center. Inside the deadband, send 0.
 4. Each axis has an invert flag. Set the flags so that the signs agree with section 4.1.
+4a. The switch `RIGHT_STICK_WIRED` (0 until the right stick is wired). While it is 0, the controller sends pitch 0 and roll 0, and sets bit 7 of `buttons`.
 5. Send the packet every 20 ms. Do not use `delay()`.
 6. Print debug text only when `DEBUG_PRINT` is 1. Print at 2 Hz maximum.
 
@@ -112,12 +120,15 @@ Arming uses a DJI-style stick command. Both sticks go down and inward.
 | Left stick | Down and right (throttle < -400, yaw > +400) |
 | Right stick | Down and left (pitch < -400, roll < -400) |
 
+If bit 7 of `buttons` is set (no right stick), the left stick alone is the arm command.
+
 Arm rules. All must be true for 1 s:
 
 - The stick command is held.
 - The radio link is good.
 - The drone is level: absolute pitch and roll are less than 10 degrees.
 - The drone is disarmed.
+- There is no sensor fault.
 
 Disarm rules. All must be true for 1 s:
 
@@ -137,7 +148,11 @@ The link is lost when no good packet arrives for 250 ms.
 | Disarmed | No action. Motors stay at the minimum pulse. |
 | Armed | Set pitch and roll targets to 0 (level). Set yaw rate target to 0. Decrease throttle from its last value to 0 in 3 s. Then disarm. |
 
-If the ultrasonic height is less than 20 cm during failsafe, disarm immediately.
+If the ultrasonic height is less than 20 cm during failsafe, disarm immediately. Only a reading from the last 200 ms is used.
+
+### 6.1 Sensor fault
+
+The gyro and the accel are read with short I2C reads that have a 3 ms bus timeout. If the reads fail for 100 ms (25 cycles), the sensor fault is set. A sensor fault disarms the drone immediately, and the drone cannot arm again until a restart. Reason: without the gyro, the drone cannot stay level. The library gyro read is not used in the loop, because it tries again for ever when the bus fails.
 
 When the link comes back and the drone is still armed, give control back to the pilot immediately.
 
@@ -170,10 +185,11 @@ If one cycle is longer than 4000 us, increase an overrun counter. Show the count
 
 ### 7.4 Startup
 
-1. Start Serial, I2C (400 kHz), radio, and sensors.
-2. Attach the motor outputs. Write 1000 us to all motors.
-3. Keep the drone still for 2 s. Measure the gyro offset on each axis. Subtract it from all later gyro readings.
-4. Start the main loop disarmed.
+1. Start Serial. Attach the motor outputs. Write 1000 us to all motors.
+2. Start the drop arm, the radio and the sensors.
+3. Set I2C to 400 kHz, set the bus timeout, and set the fast data rates (accel 400 Hz, gyro 380-400 Hz, gyro range 500 deg/s). Do this after all sensor `begin()` calls, because each `Wire.begin()` sets the clock back to 100 kHz.
+4. Keep the drone still for 2 s. Measure the gyro offset on each axis. Subtract it from all later gyro readings. Start the angles from the accel.
+5. Start the main loop disarmed.
 
 ## 8. Attitude filter
 
@@ -186,7 +202,7 @@ angle = 0.98 * (angle + gyroRate * dt) + 0.02 * accelAngle
 
 - `dt` is the measured cycle time in seconds.
 - Yaw uses the gyro rate only. There is no yaw angle.
-- An axis-mapping block converts the sensor axes to drone axes. The board is installed turned, so the old code swapped roll and pitch. A bench check sets the mapping. See section 11.
+- An axis-mapping block converts the sensor axes to drone axes (X forward, Y left, Z up). The accel and the gyro have their own maps. The board is installed turned, so the old code swapped roll and pitch. The user thinks it is turned 90 degrees. Default map: sensor +Y = forward, sensor -X = left, sensor +Z = up. A bench check sets the mapping. See section 12.2.
 
 Sign conventions:
 
@@ -250,7 +266,7 @@ motor = constrain(motor, 1100, 2000)
 | State | Pulse |
 |---|---|
 | Disarmed | 1000 us on all motors |
-| Armed, throttle 0 | 1100 us (idle, propellers turn) |
+| Armed, throttle 0 | 1100 us on all motors (idle, propellers turn). No PID, so the drone does not push against the ground before take-off. |
 | Armed, maximum | 2000 us |
 
 All motor writes go through one function, `writeMotors()`. A later change to fast PWM (250-400 Hz) changes only this function.
@@ -334,10 +350,10 @@ WARNING: REMOVE ALL PROPELLERS BEFORE YOU DO THESE CHECKS.
 
 | # | Item | Why | When |
 |---|---|---|---|
-| 1 | IMU board model ("11DOF"?) | Sets the driver in `imu.ino` | Before first power-on |
-| 2 | Motor spin directions and motor-to-pin map | A wrong sign makes the drone flip | Bench check, propellers removed |
-| 3 | IMU installation orientation | Sets the axis mapping | Bench check |
-| 4 | Right stick wiring (A2 / A3) | Pins in `controller.ino` | When wired |
+| 1 | IMU board model | Closed: Adafruit 10DOF (from the code). The gyro must answer at the first bench check. | Before first power-on |
+| 2 | Motor spin directions and motor-to-pin map | Pins from the old code: FL 10, FR 7, RL 9, RR 8. The spin directions are not in the code (all motors got the same pulse). The mixer uses the default (FL CW, FR CCW, RL CCW, RR CW). Bench check 5 confirms it. | Bench check, propellers removed |
+| 3 | IMU installation orientation | The user thinks 90 degrees. The default map uses 90 degrees. The user can send the Serial Monitor output; bench check 1 sets the map. | Bench check |
+| 4 | Right stick wiring (A2 / A3) | Not wired. `RIGHT_STICK_WIRED` is 0. | When wired |
 
 ## 14. Not in this work
 
@@ -345,3 +361,21 @@ WARNING: REMOVE ALL PROPELLERS BEFORE YOU DO THESE CHECKS.
 - Fast ESC PWM (needs motors on 16-bit timer pins).
 - Cascaded angle and rate loops.
 - Gains saved in EEPROM.
+
+## 15. Task list
+
+| # | Task | Status |
+|---|---|---|
+| 1 | Controller: packet, stick centers, scaling, deadband, invert flags, 50 Hz send, `RIGHT_STICK_WIRED` | Done (2026-10-17) |
+| 2 | Receiver `receiver.ino`: switches, pins, shared state, 250 Hz loop, overrun counter, debug line | Done |
+| 3 | `radio.ino`: newest packet, version check, link state, lost-packet count | Done |
+| 4 | `imu.ino`: library start, own I2C reads with timeout, gyro offset, axis maps, complementary filter, sensor fault | Done |
+| 5 | `safety.ino`: arm and disarm command, level check, latch, failsafe ramp, ground disarm | Done |
+| 6 | `control.ino`: targets, PIDs, mixer table, `writeMotors()`, idle at throttle 0, serial tuning | Done |
+| 7 | `altitude.ino`: ultrasonic with PCINT6, magnetometer 10 Hz, barometer 2 Hz disarmed | Done |
+| 8 | `payload.ino`: drop arm toggle on button 3 edge, debounce | Done |
+| 9 | Compile both sketches with `arduino-cli` (no errors, no warnings in the sketch code) | Done. Receiver 24238 bytes flash, 1033 bytes RAM. Controller 4648 bytes, 257 bytes RAM. |
+| 10 | `docs/wiring.md`, `docs/flying.md`, `docs/protocol.md`, README | Done |
+| 11 | Bench checks (propellers removed), `docs/flying.md` part B | User |
+| 12 | Set the axis maps, the invert flags and the mixer yaw column from the bench checks | After task 11 |
+| 13 | Tune the gains, first hover (`docs/flying.md` part C) | After task 12 |

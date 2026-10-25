@@ -2,7 +2,7 @@
 
 A quadcopter drone built on the Arduino platform. A handheld controller sends stick and button data to the drone with nRF24L01 radios. An Arduino Mega on the drone reads the sensors and controls the four motors.
 
-**Status:** Work in progress. Flight control is designed but not written yet. See [docs/STATUS.md](docs/STATUS.md).
+**Status:** The flight code (self-level mode, radio failsafe, 250 Hz loop) is written and compiles. The bench checks are not done yet. It has not flown. See [docs/STATUS.md](docs/STATUS.md).
 
 ## Repository layout
 
@@ -35,12 +35,21 @@ Install each zip in [libraries/](libraries/) that the sketches need. In the Ardu
 |---|---|
 | `RF24-master.zip` | Controller, receiver |
 | `Adafruit_Sensor-master.zip` | Receiver, bench tests |
-| `Adafruit_10DOF-master.zip` | Receiver, `imu-10dof` test |
+| `Adafruit_10DOF-master.zip` | `imu-10dof` test only |
 | `Adafruit_LSM303DLHC-master.zip` | Receiver, `accel` and `imu-10dof` tests |
 | `Adafruit_L3GD20_U-master.zip` | Receiver, `imu-10dof` test |
 | `Adafruit_BMP085_Unified-master.zip` | Receiver, `imu-10dof` test |
 | `i2cdevlib-master.zip`, `MPU6050.zip` | `mpu6050-dmp` test only |
 | `ESC-calibration-master.zip`, `Gy521-Dev-Kit-master.zip`, `IMU.zip`, `RC_ESC-master.zip` | Not used. Kept for reference. |
+
+## Quick start
+
+1. Install the libraries (above).
+2. Connect the parts as in [docs/wiring.md](docs/wiring.md).
+3. Upload `firmware/controller` (board: Arduino Uno) and `firmware/receiver` (board: Arduino Mega 2560).
+4. Do the bench checks in [docs/flying.md](docs/flying.md), with the propellers removed.
+
+Controls (Mode 2): left stick = throttle and yaw, right stick = pitch and roll. The throttle stick goes back to center: center to top = throttle 0 to full. Arm and disarm: both sticks down and inward for 1 s. Button 3 moves the drop arm down and up.
 
 ## Safety
 
@@ -49,5 +58,12 @@ WARNING: REMOVE THE PROPELLERS BEFORE YOU DO WORK ON THE DRONE ON THE BENCH. THE
 ## More information
 
 - [docs/STATUS.md](docs/STATUS.md): where the work stopped and how to start again
-- [Flight control design](docs/flight-control-design.md)
+- [Flight control design](docs/flight-control-design.md) (includes the task list)
+- [Wiring](docs/wiring.md)
+- [Bench checks and first flight](docs/flying.md)
+- [Radio protocol](docs/protocol.md)
 - [ESC calibration](bench-tests/esc-calibration/README.md)
+
+## License
+
+MIT. See [LICENSE](LICENSE).
