@@ -1,0 +1,15 @@
+# Arduino build output
+build/
+*.elf
+*.bin
+*.hex
+*.eep
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local tool state
+.playwright-mcp/
